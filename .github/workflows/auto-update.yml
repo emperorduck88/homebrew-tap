@@ -1,0 +1,89 @@
+﻿name: Auto-Update MortisBox Cask
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check latest MortisBox release and update cask
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+
+          async function sha256OfAsset(asset) {
+            if (asset.digest && asset.digest.startsWith('sha256:')) {
+              return asset.digest.slice('sha256:'.length);
+            }
+            const res = await fetch(asset.browser_download_url);
+            if (!res.ok) throw new Error(`Download failed: ${res.status}`);
+            const buf = Buffer.from(await res.arrayBuffer());
+            return crypto.createHash('sha256').update(buf).digest('hex');
+          }
+
+          (async () => {
+            const res = await fetch('https://api.github.com/repos/emperorduck88/MortisBox/releases/latest', {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: 'application/vnd.github+json',
+                'User-Agent': 'mortisbox-homebrew-tap-updater'
+              }
+            });
+            if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+            const rel = await res.json();
+            if (!rel.tag_name || rel.draft || rel.prerelease) {
+              console.log('No stable latest release found.');
+              return;
+            }
+            const ver = rel.tag_name.replace(/^v/, '');
+            const caskPath = 'Casks/mortisbox.rb';
+            let content = fs.readFileSync(caskPath, 'utf8');
+            const curMatch = content.match(/version\s+"([^"]+)"/);
+            if (curMatch && curMatch[1] === ver) {
+              console.log(`Already up to date at v${ver}.`);
+              return;
+            }
+
+            const armAsset = rel.assets.find(a => a.name === `MortisBox_${ver}_aarch64.dmg`);
+            const intelAsset = rel.assets.find(a => a.name === `MortisBox_${ver}_x64.dmg`);
+            if (!armAsset || !intelAsset) {
+              console.log(`macOS DMG assets not ready yet for v${ver}.`);
+              return;
+            }
+
+            const armSha = await sha256OfAsset(armAsset);
+            const intelSha = await sha256OfAsset(intelAsset);
+
+            content = content
+              .replace(/version\s+"[^"]+"/, `version "${ver}"`)
+              .replace(/arm:\s+"[a-f0-9]{64}"/, `arm:   "${armSha}"`)
+              .replace(/intel:\s+"[a-f0-9]{64}"/, `intel: "${intelSha}"`);
+
+            fs.writeFileSync(caskPath, content, 'utf8');
+            fs.appendFileSync(process.env.GITHUB_ENV, `NEW_VERSION=${ver}\n`);
+            console.log(`Updated cask to v${ver}`);
+          })().catch(err => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Commit and push if changed
+        if: env.NEW_VERSION != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/mortisbox.rb
+          git commit -m "chore: bump mortisbox to v${NEW_VERSION}"
+          git push
