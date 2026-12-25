@@ -1,9 +1,9 @@
 ﻿cask "mortisbox" do
   arch arm: "aarch64", intel: "x64"
 
-  version "0.7.3"
-  sha256 arm:   "07e4664dd27a79d675e14b31e3d7407cce4446bc81a31eb0fcd3f9d05fed2f0f",
-         intel: "abceae26d712250cb1fa92b811e8cc2f19d7110b63ecf45d27fe0f6af2053b65"
+  version "0.7.4"
+  sha256 arm:   "cfcea9ad42e4df5460e89e8c4a561da4d57963f76424d6901c71c112d3b6226e",
+         intel: "981f3808abed5fe8ff2190df483f30cec222c9154e6c0510a7f5afa97e04e81a"
 
   url "https://github.com/emperorduck88/MortisBox/releases/download/v#{version}/MortisBox_#{version}_#{arch}.dmg"
   name "MortisBox"
